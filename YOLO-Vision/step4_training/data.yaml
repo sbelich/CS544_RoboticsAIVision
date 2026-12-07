@@ -1,0 +1,7 @@
+path: /home/s.belich/yolo_dataset/YoloFolderSystem
+train: images/train
+val: images/val
+names:
+  0: human
+  1: car
+  2: semi
