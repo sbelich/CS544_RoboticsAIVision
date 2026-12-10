@@ -1,0 +1,207 @@
+YOLO PUBLISHER / SUBSCRIBER ON THE RASPBERRY PI 4
+==================================================
+Camera snapshots -> YOLO detection (human, car, semi), using folders.
+
+
+HOW IT WORKS
+------------
+~/playground/
+  pub       publisher: takes a snapshot every few seconds -> inbox/
+  sub       subscriber: watches inbox/ and, for each new picture:
+              - runs YOLO on it
+              - saves a copy with labeled boxes        -> outbox/
+              - writes one line with what it found     -> log.txt
+              - moves the original picture             -> done/
+  inbox/    new pictures waiting to be analyzed
+  outbox/   pictures with boxes drawn on them (*_found.jpg)
+  done/     original pictures already analyzed
+  log.txt   history: time, picture name, what was found
+
+Why it is faster than the seek script: sub loads the YOLO model once
+and keeps running, so each picture takes about 1-2 seconds instead
+of 10-20 seconds.
+
+
+BEFORE YOU START (already done)
+-------------------------------
+- fswebcam is installed            (sudo apt install fswebcam)
+- user robots is in the video group (sudo usermod -aG video $USER,
+                                     then reconnect Termius)
+- the camera works with ./scan pic1
+- YOLO environment:  ~/yolo-env
+- trained model:     ~/YOLO-Vision/custom_model/best.pt
+
+
+STEP 1. GO TO THE PLAYGROUND FOLDER
+-----------------------------------
+    cd ~/playground
+
+Make the three folders if they are not there yet:
+
+    mkdir -p inbox outbox done
+
+
+STEP 2. CREATE THE SUBSCRIBER (sub)
+-----------------------------------
+If you uploaded the file "sub", skip to Step 4.
+Otherwise:
+
+    nano sub
+
+Type the lines between the dashed lines. Indentation matters:
+use 4 spaces per level, exactly as shown.
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+#!/home/robots/yolo-env/bin/python
+import time, shutil
+from pathlib import Path
+from ultralytics import YOLO
+m = YOLO(str(Path.home() / "YOLO-Vision/custom_model/best.pt"))
+inb, outb, done = Path("inbox"), Path("outbox"), Path("done")
+for d in (inb, outb, done):
+    d.mkdir(exist_ok=True)
+print("Subscriber ready, watching inbox/")
+while True:
+    for img in sorted(inb.glob("*.jpg")):
+        r = m(str(img), verbose=False)[0]
+        r.save(filename=str(outb / (img.stem + "_found.jpg")))
+        found = r.verbose().rstrip(", ") or "nothing found"
+        line = time.strftime("%H:%M:%S") + " " + img.name + ": " + found
+        print(line)
+        with open("log.txt", "a") as f:
+            f.write(line + "\n")
+        shutil.move(str(img), str(done / img.name))
+    time.sleep(1)
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+Save:  Ctrl+O, then Enter
+Exit:  Ctrl+X
+
+
+STEP 3. CREATE THE PUBLISHER (pub)
+----------------------------------
+If you uploaded the file "pub", skip to Step 4.
+Otherwise:
+
+    nano pub
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+#!/bin/bash
+mkdir -p inbox
+while true; do
+  f=snap_$(date +%H%M%S)
+  fswebcam -q -r 1280x720 --no-banner inbox/$f.tmp && mv inbox/$f.tmp inbox/$f.jpg
+  sleep ${1:-10}
+done
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+The fswebcam line is ONE line.
+If your scan script uses a device option such as -d /dev/video2,
+add the same option to the fswebcam line here.
+
+The picture is written as .tmp first and then renamed to .jpg, so
+sub never reads a half-written picture.
+
+Save:  Ctrl+O, then Enter
+Exit:  Ctrl+X
+
+
+STEP 4. CHECK BOTH SCRIPTS FOR TYPOS
+------------------------------------
+These checks only read the files; nothing runs.
+
+    ~/yolo-env/bin/python -m py_compile sub
+
+    No output = OK. An error names the line number. To jump to a
+    line in nano: Ctrl+_ then type the line number.
+
+    bash -n pub
+
+    No output = OK.
+
+
+STEP 5. MAKE BOTH SCRIPTS RUNNABLE
+----------------------------------
+    chmod +x sub pub
+
+(Needed again after uploading the files with SFTP, because an
+upload does not keep the "runnable" setting.)
+
+
+STEP 6. RUN THEM (TWO TERMIUS SESSIONS)
+---------------------------------------
+Session 1 (the subscriber), start this first:
+
+    cd ~/playground
+    ./sub
+
+    Wait for:  Subscriber ready, watching inbox/
+    (takes about 10-20 seconds while the model loads)
+
+Session 2 (the publisher), open a second session to the same host:
+
+    cd ~/playground
+    ./pub 10
+
+    10 = take a snapshot every 10 seconds. Leave it out for the
+    default of 10, or use another number, such as ./pub 5
+
+Session 1 then prints one line per picture, for example:
+
+    16:42:10 snap_164210.jpg: 1 car, 2 humans
+    16:42:21 snap_164221.jpg: nothing found
+
+
+STEP 7. SEE THE RESULTS
+-----------------------
+Boxed pictures:  Termius -> SFTP tab -> playground/outbox/
+                 tap a *_found.jpg file to open it.
+
+History:         tail log.txt          (last 10 lines)
+                 cat log.txt           (everything)
+
+
+STEP 8. STOP
+------------
+Press Ctrl+C in each session.
+Stop pub first, then sub, so the last pictures still get analyzed.
+
+
+PUBLISH ONE PICTURE BY HAND
+---------------------------
+While sub is running, anything placed in inbox/ is analyzed:
+
+    ./scan pic1 && mv pic1.jpg inbox/
+
+
+TROUBLESHOOTING
+---------------
+"Illegal instruction (core dumped)"
+    The wrong Python ran. sub must start with the line
+    #!/home/robots/yolo-env/bin/python  (the Pi-friendly PyTorch).
+
+"Permission denied" on /dev/video0
+    robots is not in the video group yet:
+    sudo usermod -aG video $USER   then reconnect Termius.
+
+"Unable to find a source module that can read /dev/video0"
+    /dev/video0 is not the webcam. List the devices:
+    cat /sys/class/video4linux/video*/name
+    and add -d /dev/videoN (the webcam's number) to the fswebcam line.
+
+"./sub: Permission denied" or "./pub: Permission denied"
+    Run:  chmod +x sub pub
+
+Pictures pile up in inbox/ and nothing prints
+    sub is not running, or it stopped with an error.
+    Look at session 1, then start ./sub again.
+
+sub prints an error with a line number
+    A typo in sub. Run the check in Step 4 and fix that line.
+
+
+NEXT STEP (LATER)
+-----------------
+The same pattern in ROS 2 on this Pi: a camera node publishes
+pictures to an image topic, and a YOLO node subscribes to it.
+Topics take the place of the folders.

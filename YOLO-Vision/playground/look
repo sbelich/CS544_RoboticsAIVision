@@ -1,0 +1,2 @@
+#!/bin/bash
+./snap "$1" && ./tell "$1"

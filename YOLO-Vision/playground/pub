@@ -1,0 +1,7 @@
+#!/bin/bash
+mkdir -p inbox
+while true; do
+  f=snap_$(date +%H%M%S)
+  fswebcam -q -r 1280x720 --no-banner inbox/$f.tmp && mv inbox/$f.tmp inbox/$f.jpg
+  sleep ${1:-10}
+done

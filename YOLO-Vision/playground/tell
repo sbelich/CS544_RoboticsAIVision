@@ -1,0 +1,3 @@
+#!/bin/bash
+###~/yolo-env/bin/python ~/YOLO-Vision/custom_model/test_yolo_out.py "$1.jpg" 
+~/yolo-env/bin/python -c "from ultralytics import YOLO;r=YOLO('$HOME/YOLO-Vision/custom_model/best.pt')('$1.jpg',verbose=False)[0];r.save(filename='$1_found.jpg');print(r.verbose() or 'nothidng found')" 

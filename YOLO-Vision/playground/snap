@@ -1,0 +1,2 @@
+#!/bin/bash
+fswebcam -r 1280x720 --no-banner "$1.jpg"
